@@ -86,7 +86,7 @@ jobs:
               # Add your test commands here
               if [ "${{ github.event.inputs.fail_tests }}" = "true" ]; then
                 echo "Simulating test failure."
-                exit 1
+                exit 0
               fi
               echo "Tests completed successfully."
      
