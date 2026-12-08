@@ -1,7 +1,7 @@
 name: Execution Lab
 
 
-run-name: Execution Lab - Run ${{ github.run_number }} (Attempt ${{ github.run_attempt }})
+run-name: Execution Lab - Run ${{ github.run_number }} (Attempt ${{ github.run_attempt }}) - Commit ${{ github.sha }}
 
 on:
   workflow_dispatch:
@@ -49,6 +49,21 @@ jobs:
           echo "Tests: ${{ steps.tests.outcome }}"
           echo "Job: ${{ job.status }}"
 
+          
+  checkout:
+     steps:
+      - name: Before checkout
+        run: |
+         pwd
+         echo "$GITHUB_WORKSPACE"
+         ls -la
+
+      - uses: actions/checkout@v6
+
+      - name: After checkout
+        run: |
+        pwd
+        ls -la        
   build:
     needs: test
     runs-on: ubuntu-latest
