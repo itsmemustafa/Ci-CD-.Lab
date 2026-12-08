@@ -1,5 +1,8 @@
 name: Execution Lab
 
+
+run-name: Execution Lab - Run ${{ github.run_number }} (Attempt ${{ github.run_attempt }})
+
 on:
   workflow_dispatch:
     inputs:
