@@ -1,6 +1,5 @@
 name: Execution Lab
 
-
 run-name: Execution Lab - Run ${{ github.run_number }} (Attempt ${{ github.run_attempt }}) - Commit ${{ github.sha }}
 
 on:
@@ -49,21 +48,23 @@ jobs:
           echo "Tests: ${{ steps.tests.outcome }}"
           echo "Job: ${{ job.status }}"
 
-          
   checkout:
-     steps:
+    runs-on: ubuntu-latest
+    steps:
       - name: Before checkout
         run: |
-         pwd
-         echo "$GITHUB_WORKSPACE"
-         ls -la
+          pwd
+          echo "$GITHUB_WORKSPACE"
+          ls -la
 
-      - uses: actions/checkout@v6
+      - name: Check out repository
+        uses: actions/checkout@v6
 
       - name: After checkout
         run: |
-        pwd
-        ls -la        
+          pwd
+          ls -la
+
   build:
     needs: test
     runs-on: ubuntu-latest
