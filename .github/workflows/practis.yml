@@ -32,7 +32,7 @@ on:
  
 jobs: 
     init:
-        runs-on: ubuntu-latest
+        runs-on: ${{vars.WSL_RUNNER}}
         outputs:
           version: ${{ steps.generate_version.outputs.version }}
         steps:
@@ -58,7 +58,7 @@ jobs:
         
     lint:
         needs: init
-        runs-on: ubuntu-latest
+        runs-on: ${{vars.WSL_RUNNER}}
         steps:
           - name: "checkout"
             uses: actions/checkout@v6
@@ -73,7 +73,7 @@ jobs:
 
     test:
         needs: init
-        runs-on: ubuntu-latest
+        runs-on: ${{vars.WSL_RUNNER}}
         steps:
           - name: "checkout"
             uses: actions/checkout@v6
@@ -95,7 +95,7 @@ jobs:
       defaults:
         run:
           working-directory: .github/backend
-      runs-on: ubuntu-latest
+      runs-on: ${{vars.WSL_RUNNER}}
       steps:
         - name: "checkout"
           uses: actions/checkout@v6
@@ -113,7 +113,7 @@ jobs:
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       needs: [init,lint, test, build
       ]
-      runs-on: ubuntu-latest
+      runs-on: ${{vars.WSL_RUNNER}}
       steps:
         - name: "checkout"
           uses: actions/checkout@v6
@@ -128,7 +128,7 @@ jobs:
 
     summary:
       needs: [init, lint, test, build, publish]
-      runs-on: ubuntu-latest
+      runs-on: ${{vars.WSL_RUNNER}}
       steps:
         - name: "checkout"
           uses: actions/checkout@v6
