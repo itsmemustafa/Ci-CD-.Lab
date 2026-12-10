@@ -1,0 +1,173 @@
+name: "ci pipeline"
+
+defaults:
+  run:
+    shell: bash
+
+run-name: "run ${{ github.workflow }}-${{ github.run_id }}-${{ github.run_number }} (Attempt ${{ github.run_attempt }}) - Commit ${{ github.sha }}"
+#github.run_id: A unique number for each workflow run within a repository
+#
+#github.actor: me( itsmemustafa)
+#the rest are saved in notion 
+
+on:
+  push:
+    branches:
+      - main
+      
+  # here its useless as we are using pull request to merge to main branch, but its here for learning purposes :) 
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/**'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/**'
+
+  workflow_dispatch:
+    inputs:
+      fail_tests:
+        description: "Simulate a test failure"
+        type: boolean
+        default: false
+
+jobs:
+  init:
+    
+    runs-on: ${{ vars.WSL_RUNNER }}
+
+    outputs:
+      version: ${{ steps.generate_version.outputs.version }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: "branch info"
+        run: |
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Run ID: ${{ github.run_id }}"
+          echo "Run Number: ${{ github.run_number }}"
+          echo "Attempt: ${{ github.run_attempt }}"
+
+      - name: "generate version"
+        id: generate_version
+        run: |
+          version=$(git describe --tags --always)
+          echo "Generated version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: init
+    runs-on: ${{ vars.WSL_RUNNER }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+
+      - name: "install dependencies"
+        working-directory: frontend
+        run: npm ci
+
+      - name: "run linter"
+        working-directory: frontend
+        run: npm run lint
+
+  test:
+    needs: init
+    runs-on: ${{ vars.WSL_RUNNER }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+
+      - name: "simulate test failure"
+        if: inputs.fail_tests == true
+        run: exit 1
+
+      - name: "install frontend dependencies"
+        working-directory: frontend
+        run: npm ci
+
+      - name: "run frontend tests"
+        working-directory: frontend
+        run: npm test
+
+      - name: "install backend dependencies"
+        working-directory: backend
+        run: npm ci
+
+      - name: "run backend tests"
+        working-directory: backend
+        env:
+          APP_VERSION: ${{ needs.init.outputs.version }}
+        run: npm test
+
+  build:
+    needs: [init, lint, test]
+    runs-on: ${{ vars.WSL_RUNNER }}
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+
+      - name: "install dependencies"
+        run: npm ci
+
+      - name: "build project"
+        run: npm run build
+
+      - name: "upload build artifact"
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-${{ needs.init.outputs.version }}
+          path: frontend/dist/
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [init, lint, test, build]
+    runs-on: ${{ vars.WSL_RUNNER }}
+
+    steps:
+      - name: "download build artifact"
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-${{ needs.init.outputs.version }}
+          path: release/
+
+      - name: "publish artifacts"
+        run: |
+          echo "Publishing version: ${{ needs.init.outputs.version }}"
+          ls -lah release/
+          echo "Artifacts ready for deployment."
+
+  summary:
+    if: always()
+    needs: [init, lint, test, build, publish]
+    runs-on: ${{ vars.WSL_RUNNER }}
+
+    steps:
+      - name: "generate summary"
+        run: |
+          echo "Workflow Summary:"
+          echo "Commit: ${{ github.sha }}"
+          echo "Run ID: ${{ github.run_id }}"
+          echo "Run Number: ${{ github.run_number }}"
+          echo "Attempt: ${{ github.run_attempt }}"
+          echo "Version: ${{ needs.init.outputs.version }}"
+          echo "Lint Status: ${{ needs.lint.result }}"
+          echo "Test Status: ${{ needs.test.result }}"
+          echo "Build Status: ${{ needs.build.result }}"
+          echo "Publish Status: ${{ needs.publish.result }}"
