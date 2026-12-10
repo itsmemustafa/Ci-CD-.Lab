@@ -1,0 +1,386 @@
+name: "ci pipeline"
+
+#this can be overrided later in the workflow or in the job  
+defaults:
+  run:
+    shell: bash
+
+run-name: "run ${{ github.workflow }}-${{ github.run_id }}-${{ github.run_number }} (Attempt ${{ github.run_attempt }}) - Commit ${{ github.sha }}"
+
+#https://chatgpt.com/s/t_6b1a4e3016fc819195d1da0fab2c47a8
+permissions:
+  contents: read
+
+# these variables are available in all jobs
+# if the repo variable is missing we use the default value
+
+env:
+  APP_NAME: ${{ vars.APP_NAME || 'ci-cd-lab' }}
+  APP_ENV: ${{ vars.APP_ENV || 'development' }}
+  NODE_VERSION: ${{ vars.NODE_VERSION || '22' }}
+
+on:
+  push:
+    branches:
+      - main
+    #this also runs after merging a PR to main
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/**'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/**'
+
+  workflow_dispatch:
+    inputs:
+      fail_tests:
+        description: "Simulate a test failure"
+        type: boolean
+        default: false
+
+jobs:
+  init:
+
+    #use github runner for PR WSL for trusted runs :) (not used by the company pipelines)
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
+
+    outputs:
+      version: ${{ steps.generate_version.outputs.version }}
+      short_sha: ${{ steps.generate_version.outputs.short_sha }}
+      build_id: ${{ steps.generate_version.outputs.build_id }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: "branch info"
+        env:
+          BRANCH: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
+          ACTOR: ${{ github.actor }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "Branch: $BRANCH"
+          echo "Full ref: $FULL_REF"
+          echo "Commit: $GITHUB_SHA"
+          echo "Actor: $ACTOR"
+          echo "Repository: $REPOSITORY"
+          echo "Event: $GITHUB_EVENT_NAME"
+          echo "Head branch: $HEAD_BRANCH"
+          echo "Base branch: $BASE_BRANCH"
+          echo "Run ID: $GITHUB_RUN_ID"
+          echo "Run Number: $GITHUB_RUN_NUMBER"
+          echo "Attempt: $GITHUB_RUN_ATTEMPT"
+
+      - name: "runner info"
+        env:
+          RUNNER_TYPE: ${{ runner.environment }}
+          MACHINE_NAME: ${{ runner.name }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          echo "OS: $RUNNER_OS"
+          echo "Architecture: $RUNNER_ARCH"
+          echo "Runner type: $RUNNER_TYPE"
+          echo "Runner name: $MACHINE_NAME"
+          echo "Job status: $JOB_STATUS"
+
+      # the event is also saved as a json file in the runner(راجع نوشن)
+      - name: "check secret"
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TOKEN: ${{ secrets.LAB_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "Lab secret is available"
+          else
+            echo "Lab secret is not configured"
+          fi
+
+      - name: "check branch"
+        if: startsWith(github.ref, 'refs/heads/main') && github.ref_name == 'main'
+        run: echo "Running on main branch"
+
+      - name: "check event"
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: echo "This is a push or pull request"
+
+      - name: "generate version"
+        id: generate_version
+        env:
+          BUILD_ID: ${{ format('{0}-{1}', github.run_number, github.run_attempt) }}
+
+        run: |
+          version=$(git describe --tags --always)
+
+          # use the manual version if there is one
+          short_sha=$(git rev-parse --short HEAD)
+
+          echo "Generated version: $version"
+
+          # export only works in this shell and its child processes
+          export LOCAL_VERSION="$version"
+
+          # this one can be used in the next steps of this job
+          echo "SHARED_VERSION=$version" >> "$GITHUB_ENV"
+
+          # these are step outputs, not normal env variables
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          # putting multiple values inside one json output
+          echo "Local version: $LOCAL_VERSION"
+
+      - name: "check data between steps"
+        env:
+          STEP_VERSION: ${{ steps.generate_version.outputs.version }}
+        run: |
+          echo "Local version: ${LOCAL_VERSION:-not available}"
+          echo "Shared version: $SHARED_VERSION"
+          echo "Step output version: $STEP_VERSION"
+
+      # github path is for sharing a path between steps
+
+  lint:
+    needs: init
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
+
+    # this overrides the workflow env only for this job
+    env:
+      APP_ENV: testing
+      APP_VERSION: ${{ needs.init.outputs.version }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: "setup node"
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: "job env"
+        run: |
+          echo "Environment: $APP_ENV"
+          echo "Version: $APP_VERSION"
+
+      - name: "step env"
+        env:
+          APP_ENV: linting
+        run: echo "$APP_ENV"
+
+      - name: "check env again"
+        run: echo "$APP_ENV"
+
+      # step env didnt change the job env
+      - name: "install dependencies"
+        working-directory: frontend
+        run: npm ci
+
+      - name: "run linter"
+        working-directory: frontend
+        run: npm run lint
+
+  test:
+    needs: init
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
+
+    env:
+      APP_VERSION: ${{ needs.init.outputs.version }}
+      SHORT_SHA: ${{ needs.init.outputs.short_sha }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: "setup node"
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: "test info"
+        run: |
+          echo "Testing version: $APP_VERSION"
+          echo "Commit: $SHORT_SHA"
+
+      - name: "simulate test failure"
+        id: simulate
+        if: inputs.fail_tests == true
+        run: exit 1
+
+      - name: "install frontend dependencies"
+        working-directory: frontend
+        run: npm ci
+
+      - name: "run frontend tests"
+        id: frontend_test
+        working-directory: frontend
+        run: npm test
+
+      - name: "install backend dependencies"
+        working-directory: backend
+        run: npm ci
+
+      - name: "run backend tests"
+        id: backend_test
+        working-directory: backend
+        run: npm test
+
+      - name: "failure report"
+        if: failure()
+        run: echo "Tests failed, build should be skipped"
+
+      - name: "success report"
+        if: success()
+        run: echo "All tests passed"
+
+      # always runs even when the test fails
+      - name: "test result"
+        if: always()
+        env:
+          SIMULATE_RESULT: ${{ steps.simulate.outcome }}
+          FRONTEND_RESULT: ${{ steps.frontend_test.outcome }}
+          BACKEND_RESULT: ${{ steps.backend_test.outcome }}
+          FRONTEND_CONCLUSION: ${{ steps.frontend_test.conclusion }}
+        run: |
+          echo "Simulated failure: $SIMULATE_RESULT"
+          echo "Frontend tests: $FRONTEND_RESULT"
+          echo "Frontend conclusion: $FRONTEND_CONCLUSION"
+          echo "Backend tests: $BACKEND_RESULT"
+
+  build:
+    needs: [init, lint, test]
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      APP_VERSION: ${{ needs.init.outputs.version }}
+      BUILD_ID: ${{ needs.init.outputs.build_id }}
+
+    outputs:
+      artifact_name: ${{ steps.artifact_info.outputs.name }}
+      artifact_url: ${{ steps.upload.outputs.artifact-url }}
+
+    steps:
+      - name: "checkout"
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: "setup node"
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: "read init outputs"
+        run: |
+          echo "Version: $APP_VERSION"
+          echo "Build ID: $BUILD_ID"
+          echo "Environment: $APP_ENV"
+
+      - name: "install dependencies"
+        run: npm ci
+
+      - name: "build project"
+        run: npm run build
+
+      # save the build information with the actual files
+      - name: "artifact information"
+        id: artifact_info
+        run: |
+          name="frontend-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: "upload build artifact"
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact_info.outputs.name }}
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [init, lint, test, build]
+    runs-on: ${{ vars.WSL_RUNNER || 'ubuntu-latest' }}
+
+    steps:
+      # no checkout needed here we only need the build files
+
+      - name: "download build artifact"
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: ${{ runner.temp }}/release-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: "publish artifacts"
+        env:
+          VERSION: ${{ needs.init.outputs.version }}
+          RELEASE_DIR: ${{ runner.temp }}/release-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          echo "Publishing version: $VERSION"
+
+          ls -lah "$RELEASE_DIR"
+
+          echo "Artifacts ready for deployment."
+
+  summary:
+    if: always()
+    needs: [init, lint, test, build, publish]
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
+
+    steps:
+      - name: "generate summary"
+        env:
+          VERSION: ${{ needs.init.outputs.version }}
+          BUILD_ID: ${{ needs.init.outputs.build_id }}
+          SHORT_SHA: ${{ needs.init.outputs.short_sha }}
+          INIT_STATUS: ${{ needs.init.result }}
+          LINT_STATUS: ${{ needs.lint.result }}
+          TEST_STATUS: ${{ needs.test.result }}
+          BUILD_STATUS: ${{ needs.build.result }}
+          PUBLISH_STATUS: ${{ needs.publish.result }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+          ARTIFACT_URL: ${{ needs.build.outputs.artifact_url }}
+
+      #copied from chatgpt 
+        run: |
+          # this will show in the github actions summary page
+          {
+            echo "## CI Pipeline Summary"
+            echo ""
+            echo "- Application: $APP_NAME"
+            echo "- Environment: $APP_ENV"
+            echo "- Commit: ${SHORT_SHA:-N/A}"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Version: ${VERSION:-N/A}"
+            echo "- Build ID: ${BUILD_ID:-N/A}"
+            echo ""
+            echo "- Init: $INIT_STATUS"
+            echo "- Lint: $LINT_STATUS"
+            echo "- Test: $TEST_STATUS"
+            echo "- Build: $BUILD_STATUS"
+            echo "- Publish: $PUBLISH_STATUS"
+            echo "- Artifact: ${ARTIFACT_NAME:-N/A}"
+            echo "- Artifact URL: ${ARTIFACT_URL:-N/A}"
+
+          } >> "$GITHUB_STEP_SUMMARY"
