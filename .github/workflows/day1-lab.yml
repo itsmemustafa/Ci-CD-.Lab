@@ -1,4 +1,4 @@
-name: "ci pipeline"
+name: "DAY 1 CI/CD Pipeline"
 
 defaults:
   run:
@@ -65,7 +65,7 @@ jobs:
           echo "Generated version: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  lint:
+  lint:  
     needs: init
     runs-on: ${{ vars.WSL_RUNNER }}
 
