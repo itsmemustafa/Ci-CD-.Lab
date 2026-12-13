@@ -39,6 +39,10 @@ on:
 
   workflow_dispatch:
    inputs:
+    run_linit: 
+      description: "run linit checks"
+      type: boolean
+      default: true 
     example:
       description: Select a target
       type: choice
@@ -46,6 +50,7 @@ on:
         - development
         - staging
       default: development
+
 
 jobs:
   init:
@@ -57,6 +62,7 @@ jobs:
       version: ${{ steps.generate_version.outputs.version }}
       short_sha: ${{ steps.generate_version.outputs.short_sha }}
       build_id: ${{ steps.generate_version.outputs.build_id }}
+
 
     steps:
       - name: "checkout"
@@ -73,6 +79,7 @@ jobs:
           HEAD_BRANCH: ${{ github.head_ref }}
           BASE_BRANCH: ${{ github.base_ref }}
           REPOSITORY: ${{ github.repository }}
+          timeout-minutes : 5 
         run: |
           echo "Branch: $BRANCH"
           echo "Full ref: $FULL_REF"
@@ -156,6 +163,7 @@ jobs:
 
   lint:
     needs: init
+    if: github.event_name != 'workflow_distpatch' || inputs.run_lint
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
 
     # this overrides the workflow env only for this job
@@ -191,6 +199,11 @@ jobs:
       - name: "install dependencies"
         working-directory: frontend
         run: npm ci
+      - name : experimental check 
+        timeout-minutes: 1 
+        id: experimental
+        continue-on-error: true  
+        run: exit 1
 
       - name: "run linter"
         working-directory: frontend
@@ -267,6 +280,12 @@ jobs:
 
   build:
     needs: [init, lint, test]
+    if: |
+      !cancelled() &&
+      needs.init.result == 'success' &&
+      needs.lint.result == 'skipped' &&
+      needs.test.result == 'success'
+
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
 
     defaults:
@@ -387,3 +406,46 @@ jobs:
             echo "- Artifact URL: ${ARTIFACT_URL:-N/A}"
 
           } >> "$GITHUB_STEP_SUMMARY"
+
+
+
+  diagnostics:
+      needs: [init, lint, test, build]
+      runs-on: ubuntu-latest
+      if: failure()
+
+      steps:
+      - name: "Pipeline diagnostics"
+        run: |
+          echo "Something went wrong in the pipeline"
+          echo "Init: ${{ needs.init.result }}"
+          echo "Lint: ${{ needs.lint.result }}"
+          echo "Test: ${{ needs.test.result }}"
+          echo "Build: ${{ needs.build.result }}"
+
+      - name: "Execution information"
+        run: |
+          echo "Workflow: ${{ github.workflow }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Triggered by: ${{ github.actor }}"
+          echo "Run ID: ${{ github.run_id }}"
+          echo "Attempt: ${{ github.run_attempt }}"
+
+      - name: "Identify failed jobs"
+        run: |
+          if [[ "${{ needs.init.result }}" == "failure" ]]; then
+            echo "::error::Init job failed"
+          fi
+
+          if [[ "${{ needs.lint.result }}" == "failure" ]]; then
+            echo "::error::Lint job failed"
+          fi
+
+          if [[ "${{ needs.test.result }}" == "failure" ]]; then
+            echo "::error::Test job failed"
+          fi
+
+          if [[ "${{ needs.build.result }}" == "failure" ]]; then
+            echo "::error::Build job failed"
+          fi
