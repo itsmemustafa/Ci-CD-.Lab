@@ -38,11 +38,14 @@ on:
       - '.github/workflows/**'
 
   workflow_dispatch:
-    inputs:
-      fail_tests:
-        description: "Simulate a test failure"
-        type: boolean
-        default: false
+   inputs:
+    example:
+      description: Select a target
+      type: choice
+      options:
+        - development
+        - staging
+      default: development
 
 jobs:
   init:
