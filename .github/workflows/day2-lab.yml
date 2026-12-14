@@ -5,7 +5,9 @@ defaults:
   run:
     shell: bash
 
-run-name: "run ${{ github.workflow }}-${{ github.run_id }}-${{ github.run_number }} (Attempt ${{ github.run_attempt }}) - Commit ${{ github.sha }}"
+run-name: "CI #${{ github.run_number }} | ${{ github.head_ref || github.ref_name }} | ${{ github.event_name }}"
+
+
 
 # cancel the old run if there is a new one on the same branch
 concurrency:
