@@ -407,8 +407,6 @@ jobs:
 
           } >> "$GITHUB_STEP_SUMMARY"
 
-
-
   diagnostics:
       needs: [init, lint, test, build]
       runs-on: ubuntu-latest
@@ -449,3 +447,22 @@ jobs:
           if [[ "${{ needs.build.result }}" == "failure" ]]; then
             echo "::error::Build job failed"
           fi
+          
+  matrix_test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: "setup node"
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # just testing with different node versions
+      - name: "check version"
+        run: node -v
