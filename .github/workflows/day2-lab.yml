@@ -7,6 +7,12 @@ defaults:
 
 run-name: "run ${{ github.workflow }}-${{ github.run_id }}-${{ github.run_number }} (Attempt ${{ github.run_attempt }}) - Commit ${{ github.sha }}"
 
+# cancel the old run if there is a new one on the same branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+  
 #https://chatgpt.com/s/t_6b1a4e3016fc819195d1da0fab2c47a8
 permissions:
   contents: read
