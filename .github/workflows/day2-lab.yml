@@ -5,7 +5,7 @@ defaults:
   run:
     shell: bash
 
-run-name: "CI #${{ github.run_number }} | ${{ github.head_ref || github.ref_name }} | ${{ github.event_name }}"
+run-name: "CI #${{ github.run_number }} | ${{ github.head_ref || github.ref_name }} | ${{ github.event_name }}, ${{github.event.head_commit.message}}"
 
 
 
@@ -14,7 +14,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-  
+
 #https://chatgpt.com/s/t_6b1a4e3016fc819195d1da0fab2c47a8
 permissions:
   contents: read
@@ -291,7 +291,7 @@ jobs:
     if: |
       !cancelled() &&
       needs.init.result == 'success' &&
-      needs.lint.result == 'skipped' &&
+      (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
       needs.test.result == 'success'
 
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || vars.WSL_RUNNER || 'ubuntu-latest' }}
@@ -456,6 +456,7 @@ jobs:
             echo "::error::Build job failed"
           fi
 
+          
   matrix_test:
     needs: init
     runs-on: ${{ matrix.os }}
