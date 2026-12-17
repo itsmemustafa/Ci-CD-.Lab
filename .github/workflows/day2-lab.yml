@@ -189,6 +189,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+          # cache npm so we dont download everything again
+          cache: npm
+          # lock file is not in the root so we have to tell it where
+          cache-dependency-path: frontend/package-lock.json
 
       - name: "job env"
         run: |
@@ -207,15 +211,27 @@ jobs:
       - name: "install dependencies"
         working-directory: frontend
         run: npm ci
+
       - name : experimental check 
         timeout-minutes: 1 
         id: experimental
         continue-on-error: true  
         run: exit 1
 
+      # eslint saves its results here, so next time it only chek the changed files
+      - name: "eslint cache"
+        uses: actions/cache@v6
+        with:
+          path: frontend/.eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.*') }}-${{ github.sha }}
+          # if no exact match just take the last one
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.*') }}-
+
       - name: "run linter"
         working-directory: frontend
-        run: npm run lint
+        # content becuase checkout changes the file dates
+        run: npm run lint -- --cache --cache-strategy content
 
   test:
     needs: init
@@ -235,6 +251,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          # this job instals both so we need both lock files
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
 
       - name: "test info"
         run: |
@@ -318,6 +339,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+          # same cache as lint. note: working-directory default dont apply here so write the full path
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: "read init outputs"
         run: |
@@ -487,6 +511,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+          # windows and linux get seperate caches automaticly
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: "check version"
         run: node -v
