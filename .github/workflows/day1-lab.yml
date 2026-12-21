@@ -46,7 +46,7 @@ jobs:
 
     steps:
       - name: "checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -71,7 +71,7 @@ jobs:
 
     steps:
       - name: "checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: "install dependencies"
         working-directory: frontend
@@ -87,7 +87,7 @@ jobs:
 
     steps:
       - name: "checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: "simulate test failure"
         if: inputs.fail_tests == true
@@ -121,7 +121,7 @@ jobs:
 
     steps:
       - name: "checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: "install dependencies"
         run: npm ci
@@ -130,7 +130,7 @@ jobs:
         run: npm run build
 
       - name: "upload build artifact"
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-${{ needs.init.outputs.version }}
           path: frontend/dist/
@@ -142,7 +142,7 @@ jobs:
 
     steps:
       - name: "download build artifact"
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-${{ needs.init.outputs.version }}
           path: release/
